@@ -1,0 +1,58 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return firestore.get(/databases/(default)/documents/users/
+        $(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && userDoc().data.role == 'admin'
+        && userDoc().data.isActive == true;
+    }
+
+    function isCaseOwner(caseId) {
+      return firestore.get(/databases/(default)/documents/cases/$(caseId))
+        .data.clientId == request.auth.uid;
+    }
+
+    function isAssignedAdvocate(caseId) {
+      return firestore.get(/databases/(default)/documents/users/
+        $(request.auth.uid)).data.role == 'advocate'
+        && firestore.get(/databases/(default)/documents/users/
+          $(request.auth.uid)).data.status == 'approved'
+        && firestore.get(/databases/(default)/documents/cases/$(caseId))
+          .data.advocateId == request.auth.uid;
+    }
+
+    match /documents/{uid}/{caseId}/{fileName} {
+      allow read: if isAdmin()
+        || isCaseOwner(caseId)
+        || isAssignedAdvocate(caseId);
+
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && (
+          isCaseOwner(caseId)
+          || isAssignedAdvocate(caseId)
+        )
+        && request.resource.size < 25 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('application/pdf')
+          || request.resource.contentType.matches('image/.*')
+        );
+
+      allow delete: if isAdmin()
+        || (
+          signedIn()
+          && request.auth.uid == uid
+        );
+    }
+  }
+}

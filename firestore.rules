@@ -1,0 +1,217 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && userDoc().data.role == 'admin'
+        && userDoc().data.isActive == true;
+    }
+
+    function isClient() {
+      return signedIn()
+        && userDoc().data.role == 'client'
+        && userDoc().data.isActive == true;
+    }
+
+    function isApprovedAdvocate() {
+      return signedIn()
+        && userDoc().data.role == 'advocate'
+        && userDoc().data.isActive == true
+        && userDoc().data.status == 'approved';
+    }
+
+    function isCaseOwner(caseId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/cases/$(caseId)).data.clientId
+          == request.auth.uid;
+    }
+
+    function isAssignedAdvocate(caseId) {
+      return isApprovedAdvocate()
+        && get(/databases/$(database)/documents/cases/$(caseId))
+          .data.advocateId == request.auth.uid;
+    }
+
+    function userProfileKeysUnchanged() {
+      return request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.isActive == resource.data.isActive;
+    }
+
+    match /users/{uid} {
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && (
+          (
+            request.resource.data.role == 'client'
+            && request.resource.data.isActive == true
+          )
+          ||
+          (
+            request.resource.data.role == 'advocate'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.isActive == false
+          )
+        );
+
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow update: if isAdmin()
+        || (
+          signedIn()
+          && request.auth.uid == uid
+          && userProfileKeysUnchanged()
+        );
+
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /advocates/{uid} {
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.isVerified == false
+        && request.resource.data.isAvailable == false;
+
+      allow read: if signedIn()
+        && (
+          request.auth.uid == uid
+          || isAdmin()
+          || isClient()
+          || isApprovedAdvocate()
+        );
+
+      allow update: if isAdmin()
+        || (
+          signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.isVerified == resource.data.isVerified
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.barCouncilNumber
+            == resource.data.barCouncilNumber
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /cases/{caseId} {
+      allow create: if isClient()
+        && request.resource.data.clientId == request.auth.uid
+        && request.resource.data.advocateId == ''
+        && request.resource.data.status == 'Submitted';
+
+      allow get: if isAdmin()
+        || (
+          signedIn()
+          && resource.data.clientId == request.auth.uid
+        )
+        || isAssignedAdvocate(caseId);
+
+      allow list: if isAdmin()
+        || (
+          isClient()
+          && resource.data.clientId == request.auth.uid
+        )
+        || (
+          isApprovedAdvocate()
+          && resource.data.advocateId == request.auth.uid
+        );
+
+      allow update: if isAdmin()
+        || (
+          isAssignedAdvocate(caseId)
+          && request.resource.data.advocateId == resource.data.advocateId
+          && request.resource.data.clientId == resource.data.clientId
+          && request.resource.data.caseId == resource.data.caseId
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /hearings/{hearingId} {
+      allow get, list: if isAdmin()
+        || isCaseOwner(resource.data.caseId)
+        || isAssignedAdvocate(resource.data.caseId);
+
+      allow create: if isAssignedAdvocate(request.resource.data.caseId);
+
+      allow update, delete: if isAssignedAdvocate(resource.data.caseId);
+    }
+
+    match /documents/{documentId} {
+      allow get, list: if isAdmin()
+        || isCaseOwner(resource.data.caseId)
+        || isAssignedAdvocate(resource.data.caseId);
+
+      allow create: if (
+        isCaseOwner(request.resource.data.caseId)
+        || isAssignedAdvocate(request.resource.data.caseId)
+      ) && request.resource.data.uploadedBy == request.auth.uid;
+
+      allow update, delete: if isAdmin()
+        || (
+          signedIn()
+          && resource.data.uploadedBy == request.auth.uid
+        );
+    }
+
+    match /status_history/{historyId} {
+      allow get, list: if isAdmin()
+        || isCaseOwner(resource.data.caseId)
+        || isAssignedAdvocate(resource.data.caseId);
+
+      allow create: if isAdmin()
+        || (
+          isAssignedAdvocate(request.resource.data.caseId)
+          && request.resource.data.changedBy == request.auth.uid
+        );
+
+      allow update, delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if isAdmin()
+        || (
+          signedIn()
+          && resource.data.recipientId == request.auth.uid
+        );
+
+      allow create: if isAdmin()
+        || (
+          isAssignedAdvocate(request.resource.data.caseId)
+          && request.resource.data.recipientId
+            == get(/databases/$(database)/documents/cases/
+              $(request.resource.data.caseId)).data.clientId
+        )
+        || (
+          isApprovedAdvocate()
+          && request.resource.data.type == 'case_assignment'
+          && request.resource.data.recipientId
+            == request.auth.uid
+        );
+
+      allow update: if signedIn()
+        && (
+          isAdmin()
+          || resource.data.recipientId == request.auth.uid
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}
