@@ -1,0 +1,22 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_client_home"
+        android:icon="@android:drawable/ic_menu_view"
+        android:title="@string/client_tab_home" />
+    <item
+        android:id="@+id/nav_client_cases"
+        android:icon="@android:drawable/ic_menu_agenda"
+        android:title="@string/client_tab_cases" />
+    <item
+        android:id="@+id/nav_client_hearings"
+        android:icon="@android:drawable/ic_menu_my_calendar"
+        android:title="@string/client_tab_hearings" />
+    <item
+        android:id="@+id/nav_client_documents"
+        android:icon="@android:drawable/ic_menu_save"
+        android:title="@string/client_tab_documents" />
+    <item
+        android:id="@+id/nav_client_profile"
+        android:icon="@android:drawable/ic_menu_myplaces"
+        android:title="@string/client_tab_profile" />
+</menu>
